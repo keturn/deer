@@ -149,19 +149,28 @@ deer-apply-filter()
 }
 
 # Draw an arrow pointing to the selected file.
+# List is narrowed to $DEER_HEIGHT.
+# Results in $reply.
 deer-mark-file-list()
 {
     local MARKED=$1
     shift
+    local MARKER='-> '
+    local UNMARKER='   '
 
-    print -l -- "$@" \
-        | grep -Fx -B5 -A$DEER_HEIGHT -- "$MARKED" \
-        | perl -pe 'BEGIN{$name = shift}
-                    if ($name."\n" eq $_) {
-                        $_="-> $_"
-                    } else {
-                        $_="   $_"
-                    }' -- "$MARKED"
+    local -i MARKED_IDX
+    MARKED_IDX=${@[(i)$MARKED]}
+    autoload -U zmathfunc
+    zmathfunc
+    local -i REGION_BEGIN=$(( max(1, $MARKED_IDX - 5) ))
+    local -i REGION_END=$(( min(${#@}, $REGION_BEGIN + $DEER_HEIGHT - 1) ))
+    local -a REGION=(${@[REGION_BEGIN,REGION_END]})
+
+    MARKED_IDX=$(( $MARKED_IDX - ( $REGION_BEGIN - 1 ) ))
+    REGION=($UNMARKER${^REGION})
+    REGION[$MARKED_IDX]=$MARKER$MARKED
+
+    typeset -ag reply=($REGION)
 }
 
 # Draw the file lists in the form of Miller columns.
@@ -188,14 +197,11 @@ deer-refresh()
            $DEER_DIRNAME/${~DEER_FILTER[$DEER_DIRNAME]:-'*'}(N$DEER_GLOBFLAGS-^/:t))
     PARENTFILES=($DEER_DIRNAME:h/${~DEER_FILTER[$DEER_DIRNAME:h]:-'*'}(N$DEER_GLOBFLAGS-/:t))
 
-    local IFS=$'\n'
-    FILES=($(deer-mark-file-list "$DEER_BASENAME[$DEER_DIRNAME]" $FILES))
-    PARENTFILES=($(deer-mark-file-list "$DEER_DIRNAME:t" $PARENTFILES))
-    unset IFS
-
-    FILES=(${(F)FILES[1,$DEER_HEIGHT]})
-    PARENTFILES=(${(F)PARENTFILES[1,$DEER_HEIGHT]})
-
+    deer-mark-file-list $DEER_BASENAME[$DEER_DIRNAME] $FILES
+    FILES=(${(F)reply})
+    deer-mark-file-list $DEER_DIRNAME:t $PARENTFILES
+    PARENTFILES=(${(F)reply})
+    unset reply
 
     if [ -f $DEER_DIRNAME/$DEER_BASENAME[$DEER_DIRNAME] ]; then
         if file $DEER_DIRNAME/$DEER_BASENAME[$DEER_DIRNAME] | grep -Fq text; then
